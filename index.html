@@ -130,6 +130,11 @@
       <button id="btn-export" class="linkbtn">экспорт</button>
     </span>
   </div>
+  <section id="new-wrap" hidden>
+    <div class="sect"><h2>Новые книги</h2><span class="cnt" id="new-cnt"></span></div>
+    <input id="new-search" class="search" type="search" placeholder="Найти книгу на телефоне" autocomplete="off">
+    <div id="new-list"></div>
+  </section>
   <div id="lists"></div>
   <footer>Полка хранится в памяти приложения и пополняется при каждой оценке. Папка на устройстве нужна только для новых книг: оценка удаляет файлы безвозвратно и переименовывает папку в «Название&nbsp;+++++».</footer>
 </div>
@@ -180,7 +185,7 @@ const state = {
   fsa: typeof window.showDirectoryPicker === 'function',
   root:null, saved:null,
   folders:[], shelf:[],
-  q:'', expanded:null, sel:0, addSel:0, busy:null, scanId:0,
+  q:'', qf:'', expanded:null, sel:0, addSel:0, busy:null, scanId:0,
   showAll:false, confirmRemove:null, doneHandle:null
 };
 
@@ -355,23 +360,55 @@ async function resumeRoot(){
   }
 }
 
+/* Удаление папки: Android иногда не умеет снести папку целиком — тогда чистим содержимое сами */
+async function purgeDir(dir, depth){
+  if (depth > 5) return;
+  const kids = [];
+  for await (const c of dir.values()) kids.push(c);
+  for (const c of kids){
+    if (c.kind === 'directory'){
+      try { await purgeDir(c, depth + 1); } catch(e){}
+      try { await dir.removeEntry(c.name, { recursive:true }); } catch(e){}
+    } else {
+      try { await dir.removeEntry(c.name); } catch(e){}
+    }
+  }
+}
+async function removeDir(parent, name){
+  try { await parent.removeEntry(name, { recursive:true }); return true; } catch(e){}
+  try {
+    const h = await parent.getDirectoryHandle(name);
+    await purgeDir(h, 0);
+  } catch(e){}
+  try { await parent.removeEntry(name, { recursive:true }); return true; } catch(e){}
+  try { await parent.removeEntry(name); return true; } catch(e){}
+  return false;
+}
+
 /* Оценить новую книгу: запись на полку + пустая папка «Название +++» вместо старой */
 async function rateFolder(f, r){
   state.busy = f.name; render();
+  /* данные первичны: полка и таблица обновляются до файловых операций */
+  shelfSet(f.base, r, today());
+  saveShelf();
+  syncPush();
+  let msg = 'На полке: ' + f.base + mark(r) + ' — ' + LABEL[Math.min(r,5)];
+  let bad = false;
   try {
     const newName = f.base + mark(r);
     /* пустая папка-метка создаётся в ПРОЧИТАННОЕ, исходная с файлами удаляется */
     const done = state.doneHandle || await state.root.getDirectoryHandle('ПРОЧИТАННОЕ', { create:true });
     state.doneHandle = done;
     await done.getDirectoryHandle(newName, { create:true });
-    await state.root.removeEntry(f.name, { recursive:true });
-    shelfSet(f.base, r, today());
-    saveShelf();
-    syncPush();
-    toast('На полке: ' + f.base + mark(r) + ' — ' + LABEL[Math.min(r,5)]);
+    if (!await removeDir(state.root, f.name)){
+      msg = 'Книга на полке, но файлы удалить не дал Android — удали папку «' + f.name + '» вручную';
+      bad = true;
+    }
   } catch(e){
-    toast('Не получилось: ' + e.message, true);
+    msg = 'Книга на полке, но с папками не вышло: ' + e.message;
+    bad = true;
   }
+  toast(msg, bad);
   state.busy = null; state.expanded = null; state.sel = 0;
   await scan();
 }
@@ -393,7 +430,8 @@ async function rateShelf(item, r){
     if (parent && empty && newName !== f.name){
       try {
         await parent.getDirectoryHandle(newName, { create:true });
-        await parent.removeEntry(f.name, { recursive:true });
+        if (!await removeDir(parent, f.name))
+          toast('Оценка сохранена, но старую папку «' + f.name + '» удали вручную', true);
       } catch(e){ toast('Оценка сохранена, но папку переименовать не вышло: ' + e.message, true); }
     }
   }
@@ -501,7 +539,8 @@ let viewFolders = [], viewShelf = [];
 function render(){
   renderStats();
   const q = state.q.trim().toLowerCase();
-  viewFolders = state.folders.filter(f => !f.rating && !f.inDone && (!q || f.base.toLowerCase().includes(q)));
+  const qf = state.qf.trim().toLowerCase();
+  viewFolders = state.folders.filter(f => !f.rating && !f.inDone && (!qf || f.base.toLowerCase().includes(qf)));
   viewShelf = state.shelf
     .filter(x => !q || x.n.toLowerCase().includes(q))
     .sort((a,b) => {
@@ -510,18 +549,22 @@ function render(){
       return a.n.localeCompare(b.n, 'ru', {sensitivity:'base'});
     });
 
-  let h = '';
-  if (state.root){
-    h += '<div class="sect"><h2>Новые книги</h2><span class="cnt">' + viewFolders.length + '</span></div>';
-    h += viewFolders.length
-      ? viewFolders.map((f,i) => folderCard(f, i)).join('')
-      : '<div class="empty">' + (q ? 'Среди новых книг ничего нет.' : 'В папке нет книг без оценки.') + '</div>';
-  } else if (state.fsa && !q){
-    h += '<div class="sect"><h2>Новые книги</h2></div>';
-    h += '<div class="empty">Появятся здесь, когда подключишь папку с книгами — кнопка «📁» сверху. Оценка удалит файлы и перенесёт книгу на полку.</div>';
+  /* новые книги — отдельный блок: своё поле поиска живёт вне перерисовки и не теряет фокус */
+  $('new-wrap').hidden = !state.fsa;
+  if (state.fsa){
+    $('new-search').hidden = !state.root;
+    if (state.root){
+      $('new-cnt').textContent = viewFolders.length;
+      $('new-list').innerHTML = viewFolders.length
+        ? viewFolders.map((f,i) => folderCard(f, i)).join('')
+        : '<div class="empty">' + (qf ? 'Среди книг на телефоне ничего не нашлось.' : 'В папке нет книг без оценки.') + '</div>';
+    } else {
+      $('new-cnt').textContent = '';
+      $('new-list').innerHTML = '<div class="empty">Появятся здесь, когда подключишь папку с книгами — кнопка «📁» сверху. Оценка удалит файлы и перенесёт книгу на полку.</div>';
+    }
   }
 
-  h += '<div class="sect"><h2>Полка</h2><span class="cnt">' + viewShelf.length + '</span></div>';
+  let h = '<div class="sect"><h2>Полка</h2><span class="cnt">' + viewShelf.length + '</span></div>';
   if (viewShelf.length){
     const cap = (!q && !state.showAll && viewShelf.length > 60) ? 60 : viewShelf.length;
     h += viewShelf.slice(0, cap).map((x,i) => shelfCard(x, i)).join('');
@@ -547,7 +590,7 @@ function refTarget(ref){
   if (ref[0] === 'f') return { kind:'folder', obj: viewFolders[+ref.slice(1)] };
   return { kind:'shelf', obj: viewShelf[+ref.slice(1)] };
 }
-$('lists').addEventListener('click', e => {
+function onCardClick(e){
   const el = e.target.closest('[data-act]');
   if (!el || state.busy) return;
   const act = el.dataset.act;
@@ -572,8 +615,11 @@ $('lists').addEventListener('click', e => {
     if (state.confirmRemove === t.obj.n) removeShelf(t.obj);
     else { state.confirmRemove = t.obj.n; render(); }
   }
-});
+}
+$('lists').addEventListener('click', onCardClick);
+$('new-list').addEventListener('click', onCardClick);
 $('search').addEventListener('input', e => { state.q = e.target.value; state.expanded = null; render(); });
+$('new-search').addEventListener('input', e => { state.qf = e.target.value; state.expanded = null; render(); });
 
 /* ---------- ручное добавление книги ---------- */
 function updateAddLabel(){
