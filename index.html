@@ -64,6 +64,9 @@
     background:var(--card);color:var(--ink);font-size:16px;margin-bottom:6px}
   .search::placeholder{color:var(--muted)}
   .statsrow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:2px 2px 18px}
+  .syncwarn{display:block;width:100%;text-align:left;border:1px solid var(--danger);color:var(--danger);
+    border-radius:12px;padding:10px 14px;font-size:13.5px;line-height:1.35;margin:0 0 16px}
+  .syncwarn b{text-decoration:underline;text-underline-offset:3px}
   .stats{color:var(--muted);font-size:13px}
 
   .sect{margin:22px 0 8px;display:flex;align-items:baseline;gap:8px}
@@ -130,6 +133,7 @@
       <button id="btn-export" class="linkbtn">экспорт</button>
     </span>
   </div>
+  <button id="syncwarn" class="syncwarn" hidden>⚠ Синхронизация выключена — оценки не уходят в таблицу. <b>Включить</b></button>
   <section id="new-wrap" hidden>
     <div class="sect"><h2>Новые книги</h2><span class="cnt" id="new-cnt"></span></div>
     <input id="new-search" class="search" type="search" placeholder="Найти книгу на телефоне" autocomplete="off">
@@ -538,6 +542,7 @@ function shelfCard(item, i){
 let viewFolders = [], viewShelf = [];
 function render(){
   renderStats();
+  renderSyncWarn();
   const q = state.q.trim().toLowerCase();
   const qf = state.qf.trim().toLowerCase();
   viewFolders = state.folders.filter(f => !f.rating && !f.inDone && (!qf || f.base.toLowerCase().includes(qf)));
@@ -575,6 +580,9 @@ function render(){
     if (q) h += '<button class="showall" data-act="add-new">➕ Добавить «' + esc(state.q.trim()) + '» на полку</button>';
   }
   $('lists').innerHTML = h;
+}
+function renderSyncWarn(){
+  $('syncwarn').hidden = !!syncKey();
 }
 function renderStats(){
   const rated = state.shelf.filter(x => x.r > 0).length;
@@ -676,6 +684,13 @@ $('btn-add-confirm').addEventListener('click', () => {
 /* ---------- синхронизация с Google-таблицей: только отправка, ответы не читаются ---------- */
 const SYNC_URL = 'https://script.google.com/macros/s/AKfycbxG2-bcXiXjyRvC09OLqccOjRHhf2t1C2aI5JKMZMwetcFvkAaZrlP0FGfJjfeGpCPLEg/exec';
 function syncKey(){ try { return localStorage.getItem('synckey') || ''; } catch(e){ return ''; } }
+/* просим браузер не вычищать наши данные при нехватке места — иначе ключ и полка могут пропасть */
+async function keepStorage(){
+  try {
+    if (navigator.storage && navigator.storage.persist && !await navigator.storage.persisted())
+      await navigator.storage.persist();
+  } catch(e){}
+}
 async function syncPush(){
   const key = syncKey();
   if (!key) return;
@@ -690,21 +705,74 @@ async function syncPush(){
     await fetch(SYNC_URL, { method: 'POST', mode: 'no-cors', body: JSON.stringify({ key, items }) });
   } catch(e){ /* нет сети — доедет при следующем открытии */ }
 }
-$('btn-sync').addEventListener('click', () => {
+
+/* Разовая полная выгрузка полки: догоняет всё, что копилось, пока синхронизация была выключена.
+   Скрипт умеет только дописывать и обновлять строки по названию — затереть таблицу нечем. */
+async function syncPushAll(){
+  const key = syncKey();
+  if (!key) return false;
+  const items = state.shelf.map(x => ({ n:x.n, r:x.r, d:x.d || '' }));
+  if (!items.length) return true;
+  const CHUNK = 250;
+  try {
+    for (let i = 0; i < items.length; i += CHUNK){
+      await fetch(SYNC_URL, { method:'POST', mode:'no-cors',
+        body: JSON.stringify({ key, items: items.slice(i, i + CHUNK) }) });
+    }
+    return true;
+  } catch(e){ return false; }  /* оборвалось — флаг не ставим, повторится при следующем открытии */
+}
+async function syncStartup(){
+  if (!syncKey()) return;
+  let done = false;
+  try { done = localStorage.getItem('fullsent') === '1'; } catch(e){}
+  if (done){ syncPush(); return; }
+  toast('Отправляю полку в таблицу…');
+  if (await syncPushAll()){
+    try { localStorage.setItem('fullsent', '1'); } catch(e){}
+    toast('Вся полка отправлена в таблицу: ' + state.shelf.length);
+  } else {
+    toast('Отправить полку не вышло — попробую при следующем открытии', true);
+  }
+}
+$('syncwarn').addEventListener('click', () => $('btn-sync').click());
+$('btn-sync').addEventListener('click', async () => {
   $('sync-key').value = syncKey();
-  $('sync-status').textContent = syncKey()
+  const base = syncKey()
     ? 'Включена: записи за последний месяц уходят в таблицу при каждой оценке и при открытии приложения.'
     : 'Выключена. Вставь секретный ключ, чтобы включить.';
+  $('sync-status').textContent = base;
   $('sync-overlay').hidden = false;
+  /* показываем, защищена ли память — если нет, браузер может однажды стереть ключ */
+  try {
+    const p = await navigator.storage.persisted();
+    $('sync-status').textContent = base + (p
+      ? ' Память приложения защищена от автоочистки.'
+      : ' Память НЕ защищена от автоочистки — добавь приложение на главный экран, тогда ключ не пропадёт.');
+  } catch(e){}
 });
 $('btn-sync-close').addEventListener('click', () => { $('sync-overlay').hidden = true; });
 $('sync-overlay').addEventListener('click', e => { if (e.target === $('sync-overlay')) $('sync-overlay').hidden = true; });
 $('btn-sync-save').addEventListener('click', () => {
   const v = $('sync-key').value.trim();
-  try { if (v) localStorage.setItem('synckey', v); else localStorage.removeItem('synckey'); } catch(e){}
+  /* сохраняем и тут же читаем обратно — интерфейс не должен врать, что ключ на месте */
+  let ok = true;
+  try {
+    if (v) localStorage.setItem('synckey', v); else localStorage.removeItem('synckey');
+    ok = (localStorage.getItem('synckey') || '') === v;
+  } catch(e){ ok = false; }
+  if (!ok){
+    $('sync-status').textContent = 'Браузер не дал сохранить ключ. Проверь, не включена ли очистка данных сайтов при закрытии, и не открыто ли приложение в режиме инкогнито.';
+    toast('Ключ не сохранился — см. сообщение в окне', true);
+    return;
+  }
+  keepStorage();
   $('sync-overlay').hidden = true;
+  renderSyncWarn();
   toast(v ? 'Синхронизация включена' : 'Синхронизация выключена');
-  if (v) syncPush();
+  /* сохранение ключа заново = повод выгрузить полку целиком ещё раз */
+  try { localStorage.removeItem('fullsent'); } catch(e){}
+  if (v) syncStartup();
 });
 
 $('btn-export').addEventListener('click', async () => {
@@ -747,7 +815,8 @@ async function init(){
   mergeSeed();
   renderFolderbar();
   render();
-  syncPush();
+  keepStorage();
+  syncStartup();
   if (!state.fsa) return;
   let h = null;
   try { h = await idb.get('root'); } catch(e){}
