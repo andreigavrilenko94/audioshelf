@@ -69,15 +69,20 @@
     border-radius:12px;padding:10px 14px;font-size:13.5px;line-height:1.35;margin:0 0 16px}
   .syncwarn b{text-decoration:underline;text-underline-offset:3px}
   .stats{color:var(--muted);font-size:13px}
+  .addbtn{display:block;width:100%;border:1px solid var(--accent);border-radius:12px;color:var(--accent);
+    padding:11px 14px;font-size:15px;font-weight:600;text-align:center}
+  .addbtn:active{background:var(--accent-soft)}
 
   .sect{margin:22px 0 8px;display:flex;align-items:baseline;gap:8px}
   .sect h2{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:0;font-weight:600}
   .sect .cnt{font-size:12px;color:var(--muted)}
 
   .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:0;margin-bottom:8px;overflow:hidden}
-  .cardhead{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:12px 14px}
+  .cardhead{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;width:100%;text-align:left;padding:12px 14px}
   .cardhead .title{flex:1;font-weight:600;overflow-wrap:anywhere}
   .cardhead .meta{color:var(--muted);font-size:12.5px;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .note{flex:0 0 100%;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;
+    font-size:13.5px;line-height:1.4;color:var(--muted);overflow-wrap:anywhere}
   .plus{font-family:var(--mono);color:var(--gold);font-weight:700;letter-spacing:1px;white-space:nowrap}
   .badge{background:var(--gold-soft);border-radius:8px;padding:2px 8px;font-size:14px}
   .nobadge{color:var(--muted);font-size:12px;border:1px solid var(--line);border-radius:8px;padding:2px 8px;white-space:nowrap}
@@ -90,6 +95,11 @@
   .opt[aria-pressed="true"]{border-color:var(--gold);background:var(--gold-soft)}
   .opt[aria-pressed="true"] .lbl{color:var(--ink)}
   .plus.dash{color:var(--muted)}
+  .notebox{display:flex;flex-direction:column;gap:5px;color:var(--muted);font-size:13px;margin-top:4px}
+  .note-in{width:100%;min-height:68px;max-height:40vh;field-sizing:content;resize:vertical;padding:10px 12px;
+    border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);
+    font:inherit;font-size:16px;line-height:1.4}
+  .note-in::placeholder{color:var(--muted)}
 
   .btn{width:100%;border-radius:12px;padding:12px 14px;font-weight:600;text-align:center;margin-top:4px}
   .btn-danger{background:var(--danger);color:var(--danger-ink)}
@@ -104,12 +114,13 @@
 
   footer{margin-top:34px;color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padding-top:12px}
 
-  #export-overlay,#add-overlay,#sync-overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px;z-index:20}
+  #export-overlay,#add-overlay,#sync-overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;
+    align-items:safe center;justify-content:center;padding:16px;z-index:20;overflow-y:auto}
   #export-overlay[hidden],#add-overlay[hidden],#sync-overlay[hidden]{display:none}
   #add-opts{display:flex;flex-direction:column;gap:8px;max-height:45vh;overflow-y:auto}
   .export-card{background:var(--card);border-radius:14px;padding:16px;max-width:520px;width:100%;display:flex;flex-direction:column;gap:10px}
   .export-card h3{margin:0;font-size:16px}
-  .export-card textarea{width:100%;height:40vh;border:1px solid var(--line);border-radius:10px;background:var(--bg);
+  #export-text{width:100%;height:40vh;border:1px solid var(--line);border-radius:10px;background:var(--bg);
     color:var(--ink);font-family:var(--mono);font-size:12.5px;padding:10px;resize:none}
   .export-row{display:flex;gap:8px}
   .export-row .btn{margin-top:0}
@@ -135,13 +146,14 @@
     </span>
   </div>
   <button id="syncwarn" class="syncwarn" hidden>⚠ Синхронизация выключена — оценки не уходят в таблицу. <b>Включить</b></button>
+  <button id="btn-add" class="addbtn">+ Добавить книгу вручную</button>
   <section id="new-wrap" hidden>
     <div class="sect"><h2>Новые книги</h2><span class="cnt" id="new-cnt"></span></div>
     <input id="new-search" class="search" type="search" placeholder="Найти книгу на телефоне" autocomplete="off">
     <div id="new-list"></div>
   </section>
   <div id="lists"></div>
-  <footer>Полка хранится в памяти приложения и пополняется при каждой оценке. Папка на устройстве нужна только для новых книг: оценка удаляет файлы безвозвратно и переименовывает папку в «Название&nbsp;+++++».</footer>
+  <footer>Полка хранится в памяти приложения и пополняется при каждой оценке и когда добавляешь книгу вручную. Папка на устройстве нужна только для новых книг: оценка удаляет файлы безвозвратно и переименовывает папку в «Название&nbsp;+++++».</footer>
 </div>
 
 <div id="export-overlay" hidden>
@@ -158,8 +170,11 @@
 <div id="add-overlay" hidden>
   <div class="export-card">
     <h3>Добавить книгу на полку</h3>
-    <input id="add-name" class="search" type="text" placeholder="Название книги" autocomplete="off" style="margin-bottom:0">
+    <input id="add-name" class="search" type="text" placeholder="Название книги" autocomplete="off" maxlength="300" enterkeyhint="done" style="margin-bottom:0">
     <div id="add-opts"></div>
+    <label class="notebox">Комментарий (необязательно)
+      <textarea id="add-note" class="note-in" rows="2" maxlength="2000" placeholder="Что запомнилось? Стоит ли продолжать серию?"></textarea>
+    </label>
     <div class="export-row">
       <button class="btn btn-accent" id="btn-add-confirm">Добавить без оценки</button>
       <button class="btn" id="btn-add-cancel" style="border:1px solid var(--line)">Отмена</button>
@@ -191,7 +206,8 @@ const state = {
   root:null, saved:null,
   folders:[], shelf:[],
   q:'', qf:'', expanded:null, sel:0, addSel:0, busy:null, scanId:0,
-  showAll:false, confirmRemove:null, doneHandle:null
+  showAll:false, confirmRemove:null, doneHandle:null,
+  drafts:{}, stale:false
 };
 
 const $ = id => document.getElementById(id);
@@ -199,8 +215,20 @@ const esc = s => s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',
 const pluses = r => '+'.repeat(r);
 /* суффикс имени папки: плюсики, «0» для брошенной серии, пусто для «без оценки» */
 const mark = r => r > 0 ? ' ' + pluses(r) : (r === -1 ? ' 0' : '');
-const today = () => new Date().toISOString().slice(0,10);
+/* день по местному времени: по Гринвичу вечером уже завтрашнее число */
+const dayOf = t => { const d = new Date(t), p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
+const today = () => dayOf(Date.now());
 const fmtDate = d => d ? d.slice(8,10) + '.' + d.slice(5,7) + '.' + d.slice(0,4) : '';
+
+/* Комментарий к книге: c — текст, u — день последней правки.
+   По u отправка находит комментарии к старым книгам, дата добавления при этом не меняется. */
+const NOTE_MAX = 2000;
+const cleanNote = s => s.replace(/\r\n?/g, '\n').trim().slice(0, NOTE_MAX);
+function setNote(e, text){
+  if (text === (e.c || '')) return false;
+  e.c = text; e.u = today();
+  return true;
+}
 
 /* ---------- IndexedDB: помним выбранную папку ---------- */
 const idb = {
@@ -225,13 +253,18 @@ function loadShelf(){
   try { const v = JSON.parse(localStorage.getItem('shelf') || '[]'); return Array.isArray(v) ? v : []; }
   catch(e){ return []; }
 }
-function saveShelf(){ try { localStorage.setItem('shelf', JSON.stringify(state.shelf)); } catch(e){} }
+function saveShelf(){ try { localStorage.setItem('shelf', JSON.stringify(state.shelf)); return true; } catch(e){ return false; } }
 function shelfFind(n){ return state.shelf.find(x => x.n === n); }
 function shelfSet(n, r, d){
   const e = shelfFind(n);
   if (e){ e.r = r; if (d) e.d = d; }
   else state.shelf.push({ n, r, d: d || null });
 }
+/* Открытая карточка и черновик привязаны к названию книги, а не к номеру в списке:
+   пока карточка открыта, список может сдвинуться, и под тем же номером окажется другая книга */
+const keyOf = t => t.kind === 'folder' ? 'f:' + t.obj.name : 's:' + t.obj.n;
+const savedNote = t => (shelfFind(t.kind === 'folder' ? t.obj.base : t.obj.n) || {}).c || '';
+const noteText = t => { const k = keyOf(t); return k in state.drafts ? state.drafts[k] : savedNote(t); };
 function mergeSeed(){
   let added = 0;
   for (const [n, r, d] of SEED){
@@ -313,7 +346,7 @@ async function scan(){
     else if (e.r === 0 && f.rating > 0){ e.r = f.rating; touched = true; }
   }
   if (touched) saveShelf();
-  render();
+  renderBg();
   computeSizes(id);
 }
 
@@ -336,7 +369,7 @@ async function computeSizes(id){
     try { const r = await dirStats(b.handle, 0); b.files = r.n; b.size = r.s; }
     catch(e){ b.files = 0; b.size = 0; }
   }
-  if (id === state.scanId) render();
+  if (id === state.scanId) paintSizes();
 }
 
 async function pickRoot(){
@@ -392,10 +425,17 @@ async function removeDir(parent, name){
 
 /* Оценить новую книгу: запись на полку + пустая папка «Название +++» вместо старой */
 async function rateFolder(f, r){
-  state.busy = f.name; render();
+  const t = { kind:'folder', obj:f };
   /* данные первичны: полка и таблица обновляются до файловых операций */
+  const note = cleanNote(noteText(t));
   shelfSet(f.base, r, today());
-  saveShelf();
+  setNote(shelfFind(f.base), note);
+  if (!saveShelf()){
+    toast('Память браузера не приняла запись, поэтому файлы я не тронул', true);
+    return;
+  }
+  delete state.drafts[keyOf(t)];
+  state.busy = f.name; render();
   syncPush();
   let msg = 'На полке: ' + f.base + mark(r) + ' — ' + LABEL[Math.min(r,5)];
   let bad = false;
@@ -422,11 +462,26 @@ async function isEmptyDir(h){
   for await (const c of h.values()) return false;
   return true;
 }
-/* Сменить оценку книги на полке; папку-метку переименовываем, только если она пустая */
-async function rateShelf(item, r){
-  item.r = r; item.d = today();
-  saveShelf();
+/* Сохранить оценку и комментарий книги с полки. Папку-метку переименовываем, только если она пустая */
+async function saveShelfItem(item){
+  const t = { kind:'shelf', obj:item }, r = state.sel;
+  const rNew = !!r && r !== item.r;
+  const cNew = setNote(item, cleanNote(noteText(t)));
+  if (!rNew && !cNew) return;
+  if (rNew){ item.r = r; item.d = today(); }
+  if (!saveShelf()){
+    toast('Память браузера не приняла запись: после закрытия приложения она пропадёт', true);
+    return;
+  }
+  delete state.drafts[keyOf(t)];
+  state.expanded = null; state.sel = 0;
+  render();
   syncPush();
+  if (!rNew){
+    toast((item.c ? 'Комментарий сохранён: ' : 'Комментарий удалён: ') + item.n);
+    return;
+  }
+  let msg = item.n + mark(r) + ' — ' + LABEL[Math.min(r,5)], bad = false;
   const f = state.folders.find(x => x.rating !== 0 && x.base === item.n);
   if (state.root && f){
     const parent = f.inDone ? state.doneHandle : state.root;
@@ -435,18 +490,19 @@ async function rateShelf(item, r){
     if (parent && empty && newName !== f.name){
       try {
         await parent.getDirectoryHandle(newName, { create:true });
-        if (!await removeDir(parent, f.name))
-          toast('Оценка сохранена, но старую папку «' + f.name + '» удали вручную', true);
-      } catch(e){ toast('Оценка сохранена, но папку переименовать не вышло: ' + e.message, true); }
+        if (!await removeDir(parent, f.name)){
+          msg = 'Оценка сохранена, но старую папку «' + f.name + '» удали вручную'; bad = true;
+        }
+      } catch(e){ msg = 'Оценка сохранена, но папку переименовать не вышло: ' + e.message; bad = true; }
     }
   }
-  toast(item.n + mark(r) + ' — ' + LABEL[Math.min(r,5)]);
-  state.expanded = null; state.sel = 0;
-  if (state.root) await scan(); else render();
+  toast(msg, bad);
+  if (state.root) await scan();
 }
 
 function removeShelf(item){
   state.shelf = state.shelf.filter(x => x.n !== item.n);
+  delete state.drafts[keyOf({ kind:'shelf', obj:item })];
   saveShelf();
   state.confirmRemove = null; state.expanded = null;
   toast('Убрано из списка: ' + item.n);
@@ -494,32 +550,50 @@ function optionsHtml(ref){
        '<span class="lbl">' + LABEL[-1] + '</span></button>';
   return h;
 }
+/* Главная кнопка карточки: вид и подпись считаются отдельно, чтобы менять их без перерисовки поля */
+function folderBtn(f){
+  if (state.busy === f.name) return { on:false, cls:'btn-danger', label:'Удаляю файлы…' };
+  if (!state.sel) return { on:false, cls:'btn-danger', label:'Сначала выбери оценку' };
+  if (f.files === 0) return { on:true, cls:'btn-accent',
+    label: state.sel === -1 ? 'Отметить «не слушал» (файлов нет)' : 'Поставить оценку (файлов нет)' };
+  return { on:true, cls:'btn-danger', label: (state.sel === -1 ? 'Пропустить' : 'Оценить') + ' и удалить ' +
+    (f.files === null ? 'файлы' : fmtFiles(f.files) + ' (' + fmtSize(f.size) + ')') };
+}
+function shelfBtn(item){
+  const note = cleanNote(noteText({ kind:'shelf', obj:item }));
+  const rNew = !!state.sel && state.sel !== item.r, cNew = note !== (item.c || '');
+  return { on: rNew || cNew, cls:'btn-accent', label:
+    rNew && cNew ? (note ? 'Сохранить оценку и комментарий' : 'Сохранить оценку и удалить комментарий')
+    : cNew ? (note ? 'Сохранить комментарий' : 'Удалить комментарий')
+    : item.r ? 'Изменить оценку' : 'Поставить оценку' };
+}
+function btnHtml(b, act, ref){
+  return '<button class="btn ' + b.cls + '" data-act="' + act + '" data-ref="' + ref + '"' +
+    (b.on ? '' : ' disabled') + '>' + b.label + '</button>';
+}
+function noteHtml(t, ref, label){
+  return '<label class="notebox">' + label +
+    '<textarea class="note-in" data-ref="' + ref + '" rows="2" maxlength="' + NOTE_MAX + '"' +
+    ' placeholder="Что запомнилось? Стоит ли продолжать серию?"' + (state.busy ? ' disabled' : '') + '>\n' +
+    esc(noteText(t)) + '</textarea></label>';
+}
 function folderCard(f, i){
-  const ref = 'f' + i;
-  const open = state.expanded === ref;
+  const ref = 'f' + i, t = { kind:'folder', obj:f };
   let h = '<div class="card">' +
     '<button class="cardhead" data-act="expand" data-ref="' + ref + '">' +
     '<span class="title">' + esc(f.base) +
     (shelfFind(f.base) ? ' <span class="nobadge">уже на полке</span>' : '') + '</span>' +
     '<span class="meta">' + metaText(f) + '</span></button>';
-  if (open){
-    const busy = state.busy === f.name;
-    let btn;
-    if (busy) btn = '<button class="btn btn-danger" disabled>Удаляю файлы…</button>';
-    else if (!state.sel) btn = '<button class="btn btn-danger" disabled>Сначала выбери оценку</button>';
-    else if (f.files === 0) btn = '<button class="btn btn-accent" data-act="rate-folder" data-ref="' + ref + '">' +
-               (state.sel === -1 ? 'Отметить «не слушал» (файлов нет)' : 'Поставить оценку (файлов нет)') + '</button>';
-    else btn = '<button class="btn btn-danger" data-act="rate-folder" data-ref="' + ref + '">' +
-               (state.sel === -1 ? 'Пропустить' : 'Оценить') + ' и удалить ' +
-               (f.files === null ? 'файлы' : fmtFiles(f.files) + ' (' + fmtSize(f.size) + ')') + '</button>';
-    h += '<div class="panel">' + optionsHtml(ref) + btn +
+  if (state.expanded === keyOf(t)){
+    h += '<div class="panel">' + optionsHtml(ref) + noteHtml(t, ref, 'Комментарий (необязательно)') +
+         btnHtml(folderBtn(f), 'rate-folder', ref) +
          '<div class="warn">Файлы удаляются безвозвратно; в ПРОЧИТАННОЕ появится пустая папка «' + esc(f.base) + mark(state.sel || 5) + '», книга — на полку.</div></div>';
   }
   return h + '</div>';
 }
 function shelfCard(item, i){
-  const ref = 's' + i;
-  const open = state.expanded === ref;
+  const ref = 's' + i, t = { kind:'shelf', obj:item };
+  const open = state.expanded === keyOf(t);
   let h = '<div class="card">' +
     '<button class="cardhead" data-act="expand" data-ref="' + ref + '">' +
     '<span class="title">' + esc(item.n) + '</span>' +
@@ -527,14 +601,14 @@ function shelfCard(item, i){
     (item.r > 0 ? '<span class="plus badge">' + pluses(item.r) + '</span>'
       : item.r === -1 ? '<span class="nobadge">– не слушал</span>'
       : '<span class="nobadge">без оценки</span>') +
+    (item.c && !open ? '<span class="note">' + esc(item.c) + '</span>' : '') +
     '</button>';
   if (open){
-    h += '<div class="panel">' + optionsHtml(ref) +
-      '<button class="btn btn-accent" data-act="rate-shelf" data-ref="' + ref + '"' +
-      ((state.sel && state.sel !== item.r) ? '' : ' disabled') + '>' +
-      (item.r ? 'Изменить оценку' : 'Поставить оценку') + '</button>' +
-      '<button class="removelink' + (state.confirmRemove === item.n ? ' confirm' : '') + '" data-act="remove" data-ref="' + ref + '">' +
-      (state.confirmRemove === item.n ? 'Точно убрать с полки?' : 'убрать с полки') + '</button>';
+    const sure = state.confirmRemove === item.n;
+    h += '<div class="panel">' + optionsHtml(ref) + noteHtml(t, ref, 'Комментарий') +
+      btnHtml(shelfBtn(item), 'save-shelf', ref) +
+      '<button class="removelink' + (sure ? ' confirm' : '') + '" data-act="remove" data-ref="' + ref + '">' +
+      (!sure ? 'убрать с полки' : item.c ? 'Точно убрать вместе с комментарием?' : 'Точно убрать с полки?') + '</button>';
     h += '</div>';
   }
   return h + '</div>';
@@ -542,6 +616,7 @@ function shelfCard(item, i){
 
 let viewFolders = [], viewShelf = [];
 function render(){
+  state.stale = false;
   renderStats();
   renderSyncWarn();
   const q = state.q.trim().toLowerCase();
@@ -582,6 +657,24 @@ function render(){
   }
   $('lists').innerHTML = h;
 }
+/* Пока человек печатает комментарий, фоновые обновления список не перерисовывают:
+   иначе поле теряет фокус и клавиатура закрывается. Перерисуем, когда он закончит. */
+const typing = () => !!document.activeElement && document.activeElement.classList.contains('note-in');
+function renderBg(){ if (typing()) state.stale = true; else render(); }
+function refreshBtn(){
+  const el = document.querySelector('[data-act="rate-folder"],[data-act="save-shelf"]');
+  if (!el) return;
+  const t = refTarget(el.dataset.ref);
+  const b = t.kind === 'folder' ? folderBtn(t.obj) : shelfBtn(t.obj);
+  el.className = 'btn ' + b.cls; el.textContent = b.label; el.disabled = !b.on;
+}
+/* размеры папок посчитались: правим только подписи */
+function paintSizes(){
+  renderStats();
+  for (const el of $('new-list').querySelectorAll('[data-act="expand"]'))
+    el.querySelector('.meta').textContent = metaText(refTarget(el.dataset.ref).obj);
+  refreshBtn();
+}
 function renderSyncWarn(){
   $('syncwarn').hidden = !!syncKey();
 }
@@ -609,7 +702,8 @@ function onCardClick(e){
   const t = refTarget(ref);
   if (!t.obj) return;
   if (act === 'expand'){
-    state.expanded = (state.expanded === ref) ? null : ref;
+    const key = keyOf(t);
+    state.expanded = (state.expanded === key) ? null : key;
     state.sel = (state.expanded && t.kind === 'shelf') ? t.obj.r : 0;
     state.confirmRemove = null;
     render();
@@ -618,24 +712,45 @@ function onCardClick(e){
     render();
   } else if (act === 'rate-folder'){
     if (state.sel) rateFolder(t.obj, state.sel);
-  } else if (act === 'rate-shelf'){
-    if (state.sel && state.sel !== t.obj.r) rateShelf(t.obj, state.sel);
+  } else if (act === 'save-shelf'){
+    saveShelfItem(t.obj);
   } else if (act === 'remove'){
     if (state.confirmRemove === t.obj.n) removeShelf(t.obj);
     else { state.confirmRemove = t.obj.n; render(); }
   }
 }
-$('lists').addEventListener('click', onCardClick);
-$('new-list').addEventListener('click', onCardClick);
+/* недописанный текст живёт в черновике: не пропадёт, если карточку случайно закрыть */
+function onNoteInput(e){
+  if (!e.target.classList.contains('note-in')) return;
+  const t = refTarget(e.target.dataset.ref), v = e.target.value;
+  if (v === savedNote(t)) delete state.drafts[keyOf(t)]; else state.drafts[keyOf(t)] = v;
+  refreshBtn();
+}
+for (const id of ['lists', 'new-list']){
+  $(id).addEventListener('click', onCardClick);
+  $(id).addEventListener('input', onNoteInput);
+}
+/* пауза нужна, чтобы нажатие на кнопку успело дойти до перерисовки */
+document.addEventListener('focusout', e => {
+  if (e.target.classList.contains('note-in'))
+    setTimeout(() => { if (state.stale && !typing()) render(); }, 400);
+});
 $('search').addEventListener('input', e => { state.q = e.target.value; state.expanded = null; render(); });
 $('new-search').addEventListener('input', e => { state.qf = e.target.value; state.expanded = null; render(); });
 
 /* ---------- ручное добавление книги ---------- */
+/* «Название ++++» понимаем как оценку, но только через пробел: «Изучаем C++» — это название */
+function readAdd(){
+  const raw = $('add-name').value.trim().replace(/\s+/g, ' ');
+  const m = raw.match(/^(.+) (\+{1,5}|0)$/);
+  return { name: m ? m[1] : raw, r: state.addSel || (!m ? 0 : m[2] === '0' ? -1 : m[2].length) };
+}
 function updateAddLabel(){
+  const r = readAdd().r;
   $('btn-add-confirm').textContent =
-    state.addSel === 0 ? 'Добавить без оценки'
-    : state.addSel === -1 ? 'Добавить: – не слушал'
-    : 'Добавить: ' + pluses(state.addSel) + ' (' + LABEL[state.addSel] + ')';
+    r === 0 ? 'Добавить без оценки'
+    : r === -1 ? 'Добавить: – не слушал'
+    : 'Добавить: ' + pluses(r) + ' (' + LABEL[r] + ')';
 }
 function renderAddOpts(){
   let h = '';
@@ -651,6 +766,7 @@ function renderAddOpts(){
 function openAdd(prefill){
   state.addSel = 0;
   $('add-name').value = prefill || '';
+  $('add-note').value = '';
   renderAddOpts();
   $('add-overlay').hidden = false;
   if (!prefill) $('add-name').focus();
@@ -664,17 +780,23 @@ $('add-opts').addEventListener('click', e => {
   state.addSel = (state.addSel === r) ? 0 : r;
   renderAddOpts();
 });
-$('add-name').addEventListener('keydown', e => { if (e.key === 'Enter') $('btn-add-confirm').click(); });
+$('btn-add').addEventListener('click', () => openAdd(state.q.trim()));
+$('add-name').addEventListener('input', updateAddLabel);
+/* «Готово» на клавиатуре только прячет её: впереди ещё оценка и комментарий */
+$('add-name').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); e.target.blur(); } });
 $('btn-add-confirm').addEventListener('click', () => {
-  const raw = $('add-name').value.trim().replace(/\s+/g, ' ');
-  if (!raw){ toast('Напиши название книги', true); return; }
-  /* если в названии набраны плюсики или 0 — понимаем их как оценку */
-  const p = parseName(raw);
-  const name = p.rating !== 0 ? p.base : raw;
-  const r = state.addSel !== 0 ? state.addSel : p.rating;
-  if (shelfFind(name)){ toast('«' + name + '» уже на полке — найди её поиском', true); return; }
-  state.shelf.push({ n: name, r, d: today() });
-  saveShelf();
+  const { name, r } = readAdd();
+  if (!name){ toast('Напиши название книги', true); $('add-name').focus(); return; }
+  const twin = state.shelf.find(x => x.n.toLowerCase() === name.toLowerCase());
+  if (twin){ toast('«' + twin.n + '» уже на полке — найди её поиском', true); return; }
+  const e = { n: name, r, d: today() };
+  setNote(e, cleanNote($('add-note').value));
+  state.shelf.push(e);
+  if (!saveShelf()){
+    state.shelf.pop();
+    toast('Память браузера не приняла запись, книга не добавлена', true);
+    return;
+  }
   syncPush();
   $('add-overlay').hidden = true;
   state.q = ''; $('search').value = '';
@@ -692,15 +814,18 @@ async function keepStorage(){
       await navigator.storage.persist();
   } catch(e){}
 }
+/* Комментарий едет, только если его здесь когда-либо писали: пустой текст значит «удалён»,
+   а без поля c скрипт не трогает ячейку, и вписанное в таблицу руками не затрётся */
+const toItem = x => ({ n: x.n, r: x.r, d: x.d || '', ...(typeof x.c === 'string' ? { c: x.c } : {}) });
 async function syncPush(){
   const key = syncKey();
   if (!key) return;
-  /* свежая запись + всё за последний месяц: потерянные отправки доедут сами */
-  const cutoff = new Date(Date.now() - 31 * 86400000).toISOString().slice(0, 10);
+  /* всё, что добавлено или прокомментировано за последний месяц: потерянные отправки доедут сами */
+  const cutoff = dayOf(Date.now() - 31 * 86400000);
   const items = state.shelf
-    .filter(x => x.d && x.d >= cutoff)
+    .filter(x => (x.d && x.d >= cutoff) || (x.u && x.u >= cutoff))
     .slice(0, 500)
-    .map(x => ({ n: x.n, r: x.r, d: x.d }));
+    .map(toItem);
   if (!items.length) return;
   try {
     await fetch(SYNC_URL, { method: 'POST', mode: 'no-cors', body: JSON.stringify({ key, items }) });
@@ -712,7 +837,7 @@ async function syncPush(){
 async function syncPushAll(){
   const key = syncKey();
   if (!key) return false;
-  const items = state.shelf.map(x => ({ n:x.n, r:x.r, d:x.d || '' }));
+  const items = state.shelf.map(toItem);
   if (!items.length) return true;
   const CHUNK = 250;
   try {
@@ -740,7 +865,7 @@ $('syncwarn').addEventListener('click', () => $('btn-sync').click());
 $('btn-sync').addEventListener('click', async () => {
   $('sync-key').value = syncKey();
   const base = syncKey()
-    ? 'Включена: записи за последний месяц уходят в таблицу при каждой оценке и при открытии приложения.'
+    ? 'Включена: оценки и комментарии за последний месяц уходят в таблицу при каждом сохранении и при открытии приложения.'
     : 'Выключена. Вставь секретный ключ, чтобы включить.';
   $('sync-status').textContent = base;
   $('sync-overlay').hidden = false;
