@@ -126,10 +126,12 @@
   .export-row .btn{margin-top:0}
 
   #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(8px);
+    width:max-content;   /* без этого из-за left:50% длинный текст сжимается в половину экрана */
     background:var(--toast-bg);color:var(--toast-ink);padding:10px 18px;border-radius:999px;
     font-size:14px;max-width:88vw;opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;
     overflow-wrap:anywhere;text-align:center;z-index:30}
   #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  #toast.long{border-radius:16px}
 </style>
 
 <div class="wrap">
@@ -303,9 +305,11 @@ let toastTimer = null;
 function toast(msg, bad){
   const t = $('toast');
   t.textContent = msg;
+  t.classList.toggle('long', msg.length > 45);
   t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), bad ? 5000 : 3000);
+  /* длинную ошибку с причиной надо успеть прочитать */
+  toastTimer = setTimeout(() => t.classList.remove('show'), bad ? Math.min(15000, Math.max(5000, msg.length * 60)) : 3000);
 }
 
 /* ---------- работа с папкой ---------- */
@@ -398,29 +402,95 @@ async function resumeRoot(){
   }
 }
 
-/* Удаление папки: Android иногда не умеет снести папку целиком — тогда чистим содержимое сами */
-async function purgeDir(dir, depth){
+/* Удаление папки книги. Ответам Chrome не верим: после попытки смотрим, осталась ли папка у родителя.
+   Папки нет — успех, даже если Chrome вернул ошибку (бывает: удалил, но ответил ошибкой).
+   Осталась — ещё два круга с паузой. Возвращает null при успехе, иначе причину и оставшиеся файлы */
+const sleep = ms => new Promise(res => setTimeout(res, ms));
+const isGone = e => !!e && e.name === 'NotFoundError';   /* «не найдено» при удалении: записи уже нет */
+function addErr(errs, e){
+  if (!e || isGone(e)) return;
+  const s = typeof e === 'object' ? String(e.name || 'Error') + (e.message ? ': ' + e.message : '') : String(e);
+  const i = errs.indexOf(s);
+  if (i >= 0) errs.splice(i, 1);
+  errs.push(s);   /* свежая ошибка — последней */
+}
+/* запись с этим именем у родителя. Перебор, а не getDirectoryHandle(name): тот отказывает
+   на именах с пробелом или точкой на краю и с невидимыми символами */
+async function findEntry(parent, name){
+  for await (const c of parent.values()) if (c.name === name) return c;
+  return null;
+}
+async function stillThere(parent, h, errs){
+  try { return await findEntry(parent, h.name); } catch(e){ addErr(errs, e); }
+  /* родителя перебрать не вышло — спрашиваем саму папку */
+  try { await h.values().next(); return h; } catch(e){ if (isGone(e)) return null; addErr(errs, e); return h; }
+}
+/* удалить запись: по имени, а если не вышло — через сам объект, ему имя не мешает */
+async function dropEntry(dir, h, opts, errs){
+  let first;
+  try { await dir.removeEntry(h.name, opts); return true; }
+  catch(e){ if (isGone(e)) return true; first = e; }
+  if (typeof h.remove === 'function'){
+    try { await h.remove(opts); return true; }
+    catch(e){ if (isGone(e)) return true; addErr(errs, first); addErr(errs, e); return false; }
+  }
+  addErr(errs, first);
+  return false;
+}
+/* одна попытка: папку целиком, а если Android не дал — по одному файлу, потом пустую папку */
+async function wipeDir(dir, h, depth, errs){
+  if (await dropEntry(dir, h, { recursive:true }, errs)) return;
   if (depth > 5) return;
   const kids = [];
-  for await (const c of dir.values()) kids.push(c);
+  try { for await (const c of h.values()) kids.push(c); } catch(e){ addErr(errs, e); }
   for (const c of kids){
-    if (c.kind === 'directory'){
-      try { await purgeDir(c, depth + 1); } catch(e){}
-      try { await dir.removeEntry(c.name, { recursive:true }); } catch(e){}
-    } else {
-      try { await dir.removeEntry(c.name); } catch(e){}
+    if (c.kind === 'directory') await wipeDir(h, c, depth + 1, errs);
+    else await dropEntry(h, c, undefined, errs);
+  }
+  await dropEntry(dir, h, undefined, errs);
+}
+/* что осталось в папке: сколько всего файлов и пустых подпапок, первые пять путей */
+async function leftFiles(h, pre, acc, depth){
+  for await (const c of h.values()){
+    if (c.kind === 'directory' && depth < 5){
+      const n = acc.count;
+      await leftFiles(c, pre + c.name + '/', acc, depth + 1);
+      if (acc.count > n) continue;
     }
+    acc.count++;
+    if (acc.names.length < 5) acc.names.push(pre + c.name + (c.kind === 'directory' ? '/' : ''));
   }
 }
-async function removeDir(parent, name){
-  try { await parent.removeEntry(name, { recursive:true }); return true; } catch(e){}
-  try {
-    const h = await parent.getDirectoryHandle(name);
-    await purgeDir(h, 0);
-  } catch(e){}
-  try { await parent.removeEntry(name, { recursive:true }); return true; } catch(e){}
-  try { await parent.removeEntry(name); return true; } catch(e){}
-  return false;
+async function removeDir(parent, h){
+  const errs = [];
+  let cur = await stillThere(parent, h, errs);
+  for (let round = 0; cur && round < 3; round++){
+    if (round){
+      await sleep(1000 * round);
+      cur = await stillThere(parent, h, errs);
+      if (!cur) break;
+    }
+    await wipeDir(parent, cur, 0, errs);
+    cur = await stillThere(parent, h, errs);
+  }
+  if (!cur) return null;
+  const acc = { count:0, names:[] };
+  try { await leftFiles(cur, '', acc, 0); } catch(e){ if (isGone(e)) return null; addErr(errs, e); }
+  /* причина: последняя ошибка целиком, до неё — только названия */
+  const last = errs[errs.length - 1] || '';
+  const kind = s => s.split(':')[0];
+  const before = [];
+  for (let i = errs.length - 2; i >= 0 && before.length < 3; i--){
+    const k = kind(errs[i]);
+    if (k !== kind(last) && !before.includes(k)) before.push(k);
+  }
+  const short = (last.length > 110 ? last.slice(0, 109) + '…' : last).replace(/[\s.]+$/, '');
+  let why = last ? 'Ответ Chrome: ' + short : 'Chrome ошибок не вернул';
+  if (before.length) why += ' (до этого: ' + before.join(', ') + ')';
+  const rest = acc.count
+    ? 'Осталось: ' + acc.names.join(', ') + (acc.count > acc.names.length ? ' и ещё ' + (acc.count - acc.names.length) : '')
+    : 'Папка пустая, но не удаляется';
+  return why + '. ' + rest;
 }
 
 /* Оценить новую книгу: запись на полку + пустая папка «Название +++» вместо старой */
@@ -445,8 +515,9 @@ async function rateFolder(f, r){
     const done = state.doneHandle || await state.root.getDirectoryHandle('ПРОЧИТАННОЕ', { create:true });
     state.doneHandle = done;
     await done.getDirectoryHandle(newName, { create:true });
-    if (!await removeDir(state.root, f.name)){
-      msg = 'Книга на полке, но файлы удалить не дал Android — удали папку «' + f.name + '» вручную';
+    const fail = await removeDir(state.root, f.handle);
+    if (fail){
+      msg = 'Книга на полке, но папку «' + f.name + '» удалить не вышло — удали её вручную. ' + fail;
       bad = true;
     }
   } catch(e){
@@ -490,8 +561,10 @@ async function saveShelfItem(item){
     if (parent && empty && newName !== f.name){
       try {
         await parent.getDirectoryHandle(newName, { create:true });
-        if (!await removeDir(parent, f.name)){
-          msg = 'Оценка сохранена, но старую папку «' + f.name + '» удали вручную'; bad = true;
+        const fail = await removeDir(parent, f.handle);
+        if (fail){
+          msg = 'Оценка сохранена, но старую папку «' + f.name + '» удалить не вышло — удали её вручную. ' + fail;
+          bad = true;
         }
       } catch(e){ msg = 'Оценка сохранена, но папку переименовать не вышло: ' + e.message; bad = true; }
     }
